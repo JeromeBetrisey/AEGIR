@@ -1,0 +1,151 @@
+===================================================================================
+====          Asteroseismic Explorative Grid Instruments and Routines          ====
+===================================================================================
+
+=======================================
+ Credits 
+=======================================
+Copyright (c) Jérôme Bétrisey, 2022-2026
+Contact: please open an issue on the GitHub repository
+Version 3.2
+
+
+=======================================
+ Disclaimer 
+=======================================
+AEGIR is a free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.
+
+AEGIR is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU General Public License for more details at <http://www.gnu.org/licenses/>.
+
+
+=======================================
+ Requirements 
+=======================================
+- bash and the standard Unix tools
+- python3 with the packages listed in requirements.txt: pip install -r requirements.txt
+- Slurm, only for RunSbatch.sh
+- CLES (Scuflaire et al. 2008): the commands haya, cles, select-cles, summary and addatmos
+- LOSC (Scuflaire et al. 2008): the commands cles2osc and targetfreqL42
+- AIMS, only for WriteListAIMS.sh (generateList.exe). MpBuildTrackFolder.sh also needs summaryAIMS, an adapted version of the summary command of CLES that provides the data required by AIMS
+These codes are not distributed with AEGIR.
+
+
+=======================================
+ Citation
+=======================================
+If you use AEGIR, please cite Bétrisey et al. (2023, 2026).
+- Bétrisey et al. (2023), A&A, 676, A10:
+  https://scixplorer.org/abs/2023A%26A...676A..10B/abstract
+- Bétrisey et al. (2026), A&A, 710, A134:
+  https://scixplorer.org/abs/2026A%26A...710A.134B/abstract
+
+
+=======================================
+ Quick start 
+=======================================
+1. Adapt config.sh (paths, range and steps of the free parameters), the physical parameters at the beginning of MpGenerateGrid.sh and, on a cluster, the options of RunSbatch.sh.
+2. Run the scripts from the folder that contains them, because they read config.sh in the current directory.
+3. MpGenerateGrid.sh Mmin Mmax Xmin Xmax Zmin Zmax [Omin Omax]        -> compute the sequences
+4. GRID.sh 1, and RecomputeSequencies.sh if needed                    -> check the sequences
+5. GetFrequencies.sh 1 Mmin Mmax Xmin Xmax Zmin Zmax [Omin Omax]      -> compute the frequencies
+6. GRID.sh 2, and RecomputeFrequencies.sh if needed                   -> check that no frequencies file is missing
+7. GRID.sh 3                                                          -> check the mode identification
+8. GRID.sh 4                                                          -> statistics about the grid
+9. MpBuildTrackFolder.sh, GRID.sh 5 and WriteListAIMS.sh              -> prepare the files for AIMS
+
+On a cluster, the steps 3, 5 and 9, as well as the branches 2 and 3, can be submitted with RunSbatch.sh. Select the task in the script. By default (DryRun=true), it only prints the commands. The jobs cover the range of config.sh; use RunSbatch.sh Mmin Mmax to restrict the masses.
+
+
+=======================================
+ Conventions and limitations 
+=======================================
+Grid
+- The free parameters are the mass, X and Z, and optionally the overshooting. For a grid with three free parameters, put Omin=None and Omax=None in config.sh.
+- The sequences must be named as M1.10.X0.70.Z0.010 or M1.10.X0.70.Z0.010.Ov0.05, with this number of digits (M: 1+2, X: 1+2, Z: 1+3, Ov: 1+2). The scripts read the values at fixed positions in the name. In particular, the masses must be below 10. Write the extrema of the ranges with the same number of digits, because they are compared as text.
+- The grid must be regular, with the steps given in config.sh. In the branch 4, the sequences that are expected but missing are counted as sequences with 0 model.
+- The models must be named as SequenceName-0000.dat and the frequencies files as SequenceName-atm-0000.freq, with four digits.
+
+CLES and LOSC
+- The scripts were written for CLES 19.2 and LOSC 42.2. The names of the commands (haya, cles, targetfreqL42, etc.) are directly in MpGenerateGrid.sh, GetFrequencies.sh and RecomputeSequencies.sh. 
+- The extensions can be changed in config.sh (ExtModels and ExtFrequencies), but they must match the ones of the files written by these codes.
+- The branch 1 expects the message "I have reached the end of the MS" in the fourth line from the end of the file SequenceName-cles.log. Adapt CheckEndMS.py if your sequences stop with another criterion.
+- PMS models: the models with a central hydrogen abundance that differs by less than 0.01 from the first model (see IsolatePMS.py).
+
+Automatic correction of the mode identification (GRID.sh 3)
+- It only concerns the l=1 modes, if all the problems are at n < AutoCorrNmax, and the AutoCorrNbModels last models of the sequence.
+- WARNING: the modes are renumbered backwards from the last one, assuming that no mode is missing in the file. If a mode is really missing (e.g. n = 2, 4, 5), the result (n = 3, 4, 5) is wrong. The corrected files are listed in failedID-auto.txt and the original versions are kept in the backup folder of the diagnostic: check them.
+- MpBranch3.sh only detects the problems. The automatic correction is only done by GRID.sh 3.
+
+Other
+- RecomputeSequencies.sh deletes the models, the summary, the log, the PMS and the frequencies files of the failed sequences before computing them again.
+- By default, RunSbatch.sh sends the outputs and the errors of the jobs to /dev/null. Change out and err to investigate a problem.
+- The number of modes (CountModes=true) assumes one header line per frequencies file.
+
+
+=======================================
+ Explanations 
+=======================================
+Note: Please read below the brief description of the routines. A more detailed explanation can be found at the beginning of each routine.
+Note: The symbol "oo" means that the bash script will call the script(s) written right after it.
+
+***RunSbatch.sh***
+==================
+User interface that simplifies the launch of computation with the Slurm Workload Manager.
+
+***config.sh***
+===============
+Configuration file of AEGIR, read by all the bash scripts. It contains the paths, the range and the steps of the free parameters, the names of the folders and files, and the options of the different routines.
+
+Clean_DiagFolder.sh
+===================
+Routine that cleans the folders in the GridDiagnostic folder, and resulting from an interruption of GRID.sh.
+
+GetFrequencies.sh
+=================
+Routine that computes the frequencies files with CLES and LOSC. The branch 1 computes all the frequencies files in a given range of the free parameters. The branch 2 is used by RecomputeFrequencies.sh.
+
+GRID.sh
+=======
+oo CheckEndMS.py (branch 1), GetMissingFreqFiles.py (branch 2), CheckModeID.py & AutoCorrFreq.py (branch 3), GridPonderation.py (branch 4)
+
+GRID stands for GRid Issues Detector. Routine that checks if there are issues in the grid. The branches 1-3 all assume that the previous one was run and the detected problems corrected. The first branch should be run after MpGenerateGrid.sh. The frequencies files can then be computed. Once it is done, the second and third branch can take action. The first one checks that the sequences ended correctly, the second that no file was forgotten and the third that the mode identification is correct. The fourth branch produces statistics about the grid. It can be called once all the sequences in the grid are computed. It can be run while computing the frequencies as it will indicate the progress in the computations of the frequencies files. The counts are stored in grid_index.csv; with UseIndex=true in config.sh, the sequences that are already complete in this index are not counted again. The branch 5 verifies that the summary files for AIMS are complete.
+
+MpBranch2.sh
+============
+oo GetMissingFreqFiles.py
+
+Simpified branch 2 of GRID.sh that can be easily used for "manual" multiprocessing.
+
+MpBranch3.sh
+============
+oo CheckModeID.py
+
+Simpified branch 3 of GRID.sh that can be easily used for "manual" multiprocessing.
+
+MpBuildTrackFolder.sh
+===================
+Routine that computes the suitable summary files that will be read to generate the list file for AIMS. Can be manually parallelized.
+
+MpGenerateGrid.sh
+=================
+oo IsolatePMS.py
+
+Routine that generates the CLES sequences. It can isolates the PMS in a dedicated folder, compress it and move it in a long term storage facility (see isolate_PMS, compress_PMS and LtStorageDir in config.sh). Can be manually parallelized.
+
+RecomputeFrequencies.sh
+=======================
+oo GetFrequencies.sh
+
+Routine that recomputes the missing frequencies files written in the file "missing_freqfiles.txt". You have to run the branch 2 before calling this routine. With the argument ID, it first adds the files with a wrong mode identification (branch 3) to this list, except the ones that were automatically corrected.
+
+RecomputeSequencies.sh
+======================
+oo ChangeCmd.py
+
+Routine that recomputes the problematic sequences written in the file "failed_sequences.txt". You have to run the branch 1 before calling this routine. With ModifCmd=true, the python script replaces the pattern CmdOld by CmdNew in the .cmd (see config.sh).
+
+WriteListAIMS.sh
+================
+oo generateList.exe (from the AIMS package)
+
+Routine that writes the list file for AIMS. The installation of AIMS is required for a correct execution of this routine.

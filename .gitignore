@@ -1,0 +1,42 @@
+# Ignore Python cache files and virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Ignore local files (e.g. personal config.sh or scripts)
+local/
+personal/
+
+# Ignore grid data and results of AEGIR
+M*.X*.Z*/
+GridDiagnostic/
+Tracks/
+PMS_models/
+*_PMS_models.tar.gz
+
+# Ignore Slurm output files
+slurm-*.out
+slurm-*.err
+
+# Ignore external software (AIMS)
+*.exe
+
+# Ignore folders related to IDEs
+.vscode/
+.idea/
+
+# Ignore files created by MacOS
+.DS_Store
+
+# Ignore files created by Claude
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.mcp.json
+
+# Ignore confidential files
+.env
+.env.*
+*.pem
+*.key
